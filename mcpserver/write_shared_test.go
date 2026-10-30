@@ -153,3 +153,13 @@ func TestWriteToolsAreAnnotated(t *testing.T) {
 		}
 	}
 }
+
+func createWritableWish(t *testing.T, wishlist models.Wishlist, author uuid.UUID, name string) models.Wish {
+	t.Helper()
+	wish := models.Wish{Name: name, Enabled: true, OwnerID: author, WishlistID: wishlist.ID}
+	wish.ID = uuid.New()
+	if _, err := database.CreateWishInDB(wish); err != nil {
+		t.Fatalf("failed to create wish: %v", err)
+	}
+	return wish
+}
