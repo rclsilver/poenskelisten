@@ -241,6 +241,8 @@ Tools, each gated by a scope you approve on the consent screen:
 | `get_wishlist_sharing` | `mcp:wishlists.read` | Shows a wishlist's groups, collaborators and public link (owner only) |
 | `attach_wishlist_to_group` | `mcp:wishlists.write` | Shares a wishlist you own with a group you belong to |
 | `detach_wishlist_from_group` | `mcp:wishlists.write` | Withdraws a share of a wishlist you own, even from a group you have since left |
+| `add_collaborator` | `mcp:wishlists.write` | Adds a collaborator to a wishlist you own; unlike the web, which lets you pick any account, only someone you share a group with (see `list_group_members`) |
+| `remove_collaborator` | `mcp:wishlists.write` | Removes a collaborator from a wishlist you own |
 | `claim_wish` | `mcp:wishes.claim` | Claims a wish for you, under the web app's rules: a claimable wishlist you are a group member of, not as its owner, a collaborator or the wish's author; a wish has a single claimer |
 | `unclaim_wish` | `mcp:wishes.claim` | Releases your own claim on a wish |
 
