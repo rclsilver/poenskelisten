@@ -155,6 +155,7 @@ func buildServer() *mcp.Server {
 	}, listGroups)
 
 	registerWriteTools(server)
+	registerWishlistWriteTools(server)
 
 	return server
 }
