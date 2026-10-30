@@ -158,6 +158,7 @@ func buildServer() *mcp.Server {
 	registerWishlistWriteTools(server)
 	registerClaimTools(server)
 	registerGroupTools(server)
+	registerSharingTools(server)
 
 	return server
 }

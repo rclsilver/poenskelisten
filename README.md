@@ -238,8 +238,13 @@ Tools, each gated by a scope you approve on the consent screen:
 | `create_wishlist` | `mcp:wishlists.write` | Creates a wishlist, optionally shared with groups you belong to |
 | `update_wishlist` | `mcp:wishlists.write` | Changes a wishlist you own or collaborate on; only the given fields change |
 | `delete_wishlist` | `mcp:wishlists.write` | Deletes a wishlist you own; like the web app it is only disabled, and image files are left alone |
+| `get_wishlist_sharing` | `mcp:wishlists.read` | Shows a wishlist's groups, collaborators and public link (owner only) |
+| `attach_wishlist_to_group` | `mcp:wishlists.write` | Shares a wishlist you own with a group you belong to |
+| `detach_wishlist_from_group` | `mcp:wishlists.write` | Withdraws a share of a wishlist you own, even from a group you have since left |
 | `claim_wish` | `mcp:wishes.claim` | Claims a wish for you, under the web app's rules: a claimable wishlist you are a group member of, not as its owner, a collaborator or the wish's author; a wish has a single claimer |
 | `unclaim_wish` | `mcp:wishes.claim` | Releases your own claim on a wish |
+
+Sharing is the owner's alone, as on the web. The public link is turned off with `update_wishlist(public: false)`, and turning it back on issues a new one.
 
 The write tools follow the same rules as the web app: only a wishlist's owner and its collaborators can change its wishes, names must be at least five characters and unique on the wishlist (ignoring case), prices can't be negative, and links must be `http`/`https`. An app connected before the write tools existed may hold a token without `mcp:wishlists.write`; disconnect and reconnect it to approve the new scope. Connected apps only ever get access to the MCP endpoint, never to
 the rest of Pønskelisten's API, and app registration is switched off along with MCP. Registration is open while MCP is on, so it is bounded: at most 10 redirect URIs of up to 2000 characters each, without a fragment or credentials, and a single-line `client_name` of up to 100 characters. Users can disconnect an app under "Connected apps" on their account page, and admins can revoke any registered client from the admin panel.
