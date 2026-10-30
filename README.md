@@ -231,6 +231,7 @@ Tools, each gated by a scope you approve on the consent screen:
 | `list_wishes` | `mcp:wishlists.read` | Lists the wishes on a wishlist you can see, with the web app's access rules; whether a wish is claimed is shown to group members only, never to the list's owner or collaborators |
 | `get_public_wishlist` | `mcp:wishlists.read` | Reads a public wishlist from its `public_hash` |
 | `list_groups` | `mcp:groups.read` | Lists the groups you belong to |
+| `list_group_members` | `mcp:groups.read` | Lists the members of a group you belong to, each as an id and a name, never an e-mail |
 | `add_wish` | `mcp:wishlists.write` | Adds a wish (name, and optionally a note, link, price and category) to a wishlist you own or collaborate on |
 | `update_wish` | `mcp:wishlists.write` | Changes a wish's name, note, link, price or category |
 | `delete_wish` | `mcp:wishlists.write` | Deletes a wish; whoever claimed it is told by e-mail when SMTP is set up |
