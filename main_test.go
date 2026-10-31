@@ -208,6 +208,9 @@ func TestParseFlagsOverridesEveryField(t *testing.T) {
 		"-oidcautocreateusers", "true",
 		"-disablelocallogin", "true",
 		"-mcpenabled", "true",
+		"-ratelimitlogin", " 5/1m ",
+		"-ratelimitoauth", "off",
+		"-ratelimitregister", "3/2h",
 		"-generateinvite", "true",
 	)
 	logLevel := logger.Log.GetLevel()
@@ -263,6 +266,9 @@ func TestParseFlagsOverridesEveryField(t *testing.T) {
 		OIDCAutoCreateUsers:         true,
 		LocalLoginDisabled:          true,
 		MCPEnabled:                  true,
+		RateLimitLogin:              "5/1m",
+		RateLimitOAuth:              "off",
+		RateLimitRegister:           "3/2h",
 	}
 	if out != want {
 		t.Errorf("parsed config mismatch:\n got %+v\nwant %+v", out, want)
@@ -1218,74 +1224,6 @@ func TestFrontendHasNoInlineScript(t *testing.T) {
 	}
 }
 
-// The endpoints that check a secret, or send an e-mail, are each
-// rate-limited per client IP, and every MFA code check draws on one shared
-// budget. httptest gives every
-// request the same RemoteAddr, so they all count against one client.
-func TestInitRouterRateLimitsSecretChecks(t *testing.T) {
-	cases := []struct {
-		method string
-		path   string
-		limit  int
-	}{
-		{http.MethodPost, "/api/open/tokens/register", 20},
-		{http.MethodPost, "/api/open/tokens/mfa", 10},
-		{http.MethodPost, "/api/open/users/reset", 5},
-		{http.MethodPost, "/api/open/users/mfa/activate", 10},
-		{http.MethodPost, "/api/auth/users/mfa/disable", 10},
-		{http.MethodGet, "/oauth/authorize", 60},
-		{http.MethodPost, "/oauth/token", 120},
-	}
-	for _, c := range cases {
-		t.Run(c.path, func(t *testing.T) {
-			// A fresh router per case, so every limiter starts empty.
-			router, token := setupRouterTest(t)
-			user := createRouterUser(t, "Limited", false)
-			send := func() *httptest.ResponseRecorder {
-				w := httptest.NewRecorder()
-				req := httptest.NewRequest(c.method, c.path, strings.NewReader("{}"))
-				req.Header.Set("Authorization", token(user.ID, false))
-				router.ServeHTTP(w, req)
-				return w
-			}
-
-			for i := 0; i < c.limit; i++ {
-				if w := send(); w.Code == http.StatusTooManyRequests {
-					t.Fatalf("request %d of %d was rate-limited", i+1, c.limit)
-				}
-			}
-			w := send()
-			if w.Code != http.StatusTooManyRequests {
-				t.Errorf("request over the limit = %d, want 429", w.Code)
-			}
-			if w.Header().Get("Retry-After") == "" {
-				t.Error("429 response has no Retry-After header")
-			}
-		})
-	}
-
-	t.Run("MFA routes share a budget", func(t *testing.T) {
-		router, token := setupRouterTest(t)
-		user := createRouterUser(t, "Limited", false)
-		send := func(path string) int {
-			w := httptest.NewRecorder()
-			req := httptest.NewRequest(http.MethodPost, path, strings.NewReader("{}"))
-			req.Header.Set("Authorization", token(user.ID, false))
-			router.ServeHTTP(w, req)
-			return w.Code
-		}
-
-		for i := 0; i < 10; i++ {
-			send("/api/open/tokens/mfa")
-		}
-		for _, path := range []string{"/api/open/users/mfa/activate", "/api/auth/users/mfa/disable"} {
-			if code := send(path); code != http.StatusTooManyRequests {
-				t.Errorf("POST %s after the MFA budget was spent = %d, want 429", path, code)
-			}
-		}
-	})
-}
-
 // X-Forwarded-For only picks the client IP the rate limits count against when
 // the peer is a configured proxy; from anyone else, a fresh header per request
 // must not buy a fresh budget. httptest's peer address is 192.0.2.1.
@@ -1304,12 +1242,15 @@ func TestInitRouterTrustsForwardedForOnlyFromTrustedProxies(t *testing.T) {
 			setupRouterTest(t)
 			cfg := config.ConfigFile
 			cfg.PoenskelistenTrustedProxies = c.trusted
+			cfg.RateLimitLogin = "20/15m"
 			router := initRouter(cfg)
 
 			limitedAt := 0
 			for i := 1; i <= 25; i++ {
 				w := httptest.NewRecorder()
-				req := httptest.NewRequest(http.MethodPost, "/api/open/tokens/register", strings.NewReader("{}"))
+				// Another address each time, so the account's own limit stays out of it.
+				body := fmt.Sprintf(`{"email":"nobody-%d@example.com","password":"x"}`, i)
+				req := httptest.NewRequest(http.MethodPost, "/api/open/tokens/register", strings.NewReader(body))
 				req.Header.Set("X-Forwarded-For", fmt.Sprintf("198.51.100.%d", i))
 				router.ServeHTTP(w, req)
 				if w.Code == http.StatusTooManyRequests {
@@ -1321,6 +1262,62 @@ func TestInitRouterTrustsForwardedForOnlyFromTrustedProxies(t *testing.T) {
 				t.Errorf("first 429 at request %d, want %d", limitedAt, c.wantLimitedAt)
 			}
 		})
+	}
+}
+
+func TestParseFlagsInvalidRateLimitFails(t *testing.T) {
+	withArgs(t, "-ratelimitoauth", "sixty")
+
+	_, _, _, err := parseFlags(models.ConfigStruct{})
+	if err == nil || !strings.Contains(err.Error(), "ratelimitoauth") {
+		t.Errorf("parseFlags error = %v, want an invalid -ratelimitoauth error", err)
+	}
+}
+
+// postFrom sends a POST with the given body from remoteAddr and returns the status.
+func postFrom(router *gin.Engine, path string, remoteAddr string, contentType string, body string) int {
+	w := httptest.NewRecorder()
+	request := httptest.NewRequest(http.MethodPost, path, strings.NewReader(body))
+	request.Header.Set("Content-Type", contentType)
+	request.RemoteAddr = remoteAddr
+	router.ServeHTTP(w, request)
+	return w.Code
+}
+
+// The password and code entry points share one budget per address, and the
+// OAuth endpoints another. Requests are malformed so the handlers stop before
+// touching the database: the limit runs first either way.
+func TestInitRouterRateLimitsLoginAndOAuth(t *testing.T) {
+	router := initRouter(models.ConfigStruct{RateLimitLogin: "2/1m", RateLimitOAuth: "1/1m"})
+	const client, other = "203.0.113.10:5000", "203.0.113.11:5000"
+	jsonType, formType := "application/json", "application/x-www-form-urlencoded"
+
+	codes := []int{
+		postFrom(router, "/api/open/tokens/register", client, jsonType, "{"),
+		postFrom(router, "/api/open/tokens/mfa", client, jsonType, "{"),
+		postFrom(router, "/api/open/users/reset", client, jsonType, "{"),
+	}
+	if codes[0] == http.StatusTooManyRequests || codes[1] == http.StatusTooManyRequests || codes[2] != http.StatusTooManyRequests {
+		t.Errorf("login, MFA, reset codes = %v, want the third refused with 429", codes)
+	}
+	if code := postFrom(router, "/api/open/tokens/register", other, jsonType, "{"); code == http.StatusTooManyRequests {
+		t.Error("another address shouldn't share the budget")
+	}
+
+	if code := postFrom(router, "/oauth/token", client, formType, "grant_type=nope"); code != http.StatusBadRequest {
+		t.Errorf("first token request = %d, want 400 (unsupported grant)", code)
+	}
+	if code := postFrom(router, "/oauth/revoke", client, formType, ""); code != http.StatusTooManyRequests {
+		t.Errorf("second OAuth request = %d, want 429", code)
+	}
+}
+
+func TestInitRouterRateLimitsCanBeTurnedOff(t *testing.T) {
+	router := initRouter(models.ConfigStruct{RateLimitLogin: "off"})
+	for i := 0; i < 30; i++ {
+		if code := postFrom(router, "/api/open/tokens/register", "203.0.113.12:5000", "application/json", "{"); code == http.StatusTooManyRequests {
+			t.Fatalf("request %d refused with the login limit off", i+1)
+		}
 	}
 }
 
