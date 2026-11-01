@@ -9,6 +9,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"image"
 	"strings"
 	"unicode/utf8"
 
@@ -35,6 +36,7 @@ type addWishArgs struct {
 	Price      *float64 `json:"price,omitempty" jsonschema:"an optional price, zero or more"`
 	// CategoryName is resolved like the web form's category field.
 	CategoryName string `json:"category_name,omitempty" jsonschema:"an optional category: an existing one on the wishlist is reused by name, otherwise it is created"`
+	Image        string `json:"image,omitempty" jsonschema:"an optional picture as a base64 data URI (data:image/jpeg;base64,... or data:image/png;base64,...), at most 10 MB decoded"`
 }
 
 type updateWishArgs struct {
@@ -45,6 +47,8 @@ type updateWishArgs struct {
 	Price        *float64 `json:"price,omitempty" jsonschema:"a new price, zero or more"`
 	ClearPrice   bool     `json:"clear_price,omitempty" jsonschema:"true removes the price; can't be combined with price"`
 	CategoryName *string  `json:"category_name,omitempty" jsonschema:"move the wish to this category, created if needed; an empty string takes it out of its category"`
+	Image        *string  `json:"image,omitempty" jsonschema:"set or replace the picture: a base64 data URI (data:image/jpeg;base64,... or data:image/png;base64,...), at most 10 MB decoded"`
+	ImageDelete  bool     `json:"image_delete,omitempty" jsonschema:"true removes the wish's picture; can't be combined with image"`
 }
 
 type deleteWishArgs struct {
@@ -90,12 +94,12 @@ var wishDeletedNotifier = controllers.NotifyWishDeleted
 func registerWriteTools(server *mcp.Server) {
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "add_wish",
-		Description: "Add a wish to a wishlist you own or collaborate on. Provide the wishlist_id (from list_wishlists) and a name of at least five characters; note, url, price and category_name are optional. Returns the new wish.",
+		Description: "Add a wish to a wishlist you own or collaborate on. Provide the wishlist_id (from list_wishlists) and a name of at least five characters; note, url, price, category_name and a picture (image, as a base64 data URI) are optional. Returns the new wish.",
 	}, addWish)
 
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "update_wish",
-		Description: "Change a wish's name, note, link, price or category. Provide the wish_id (from list_wishes) and only the fields to change: an empty note, url or category_name removes it, and clear_price removes the price. Returns the updated wish.",
+		Description: "Change a wish's name, note, link, price or category. Provide the wish_id (from list_wishes) and only the fields to change: an empty note, url or category_name removes it, clear_price removes the price, image sets or replaces the picture and image_delete removes it. Returns the updated wish.",
 	}, updateWish)
 
 	mcp.AddTool(server, &mcp.Tool{
@@ -135,6 +139,16 @@ func addWish(ctx context.Context, _ *mcp.CallToolRequest, args addWishArgs) (*mc
 		return nil, nil, err
 	}
 
+	// Decoded before anything is written, so a refused image leaves no wish
+	// behind.
+	var wishImage image.Image
+	if args.Image != "" {
+		wishImage, err = controllers.DecodeImageUpload(ctx, userID, args.Image)
+		if err != nil {
+			return nil, nil, err
+		}
+	}
+
 	unique, err := database.VerifyUniqueWishNameInWishlistIgnoringCase(name, wishlistID, uuid.Nil)
 	if err != nil {
 		logger.Log.Error("Failed to verify unique wish name. Error: " + err.Error())
@@ -167,6 +181,12 @@ func addWish(ctx context.Context, _ *mcp.CallToolRequest, args addWishArgs) (*mc
 		logger.Log.Error("Failed to create wish. Error: " + err.Error())
 		return nil, nil, errors.New("failed to save the wish")
 	}
+	if wishImage != nil {
+		if err := controllers.StoreWishImage(created.ID, wishImage); err != nil {
+			logger.Log.Error("Failed to store wish image. Error: " + err.Error())
+			return nil, nil, errors.New("the wish was added but its picture could not be saved")
+		}
+	}
 	return jsonResult(newWishWriteOut(created)), nil, nil
 }
 
@@ -184,6 +204,9 @@ func updateWish(ctx context.Context, _ *mcp.CallToolRequest, args updateWishArgs
 	if args.ClearPrice && args.Price != nil {
 		return nil, nil, errors.New("give either price or clear_price, not both")
 	}
+	if args.ImageDelete && args.Image != nil && *args.Image != "" {
+		return nil, nil, errors.New("give either image or image_delete, not both")
+	}
 	if err := validateWishPrice(args.Price); err != nil {
 		return nil, nil, err
 	}
@@ -191,6 +214,14 @@ func updateWish(ctx context.Context, _ *mcp.CallToolRequest, args updateWishArgs
 	wish, err := loadEditableWish(userID, wishID)
 	if err != nil {
 		return nil, nil, err
+	}
+
+	var wishImage image.Image
+	if args.Image != nil && *args.Image != "" {
+		wishImage, err = controllers.DecodeImageUpload(ctx, userID, *args.Image)
+		if err != nil {
+			return nil, nil, err
+		}
 	}
 
 	if args.Name != nil {
@@ -248,6 +279,18 @@ func updateWish(ctx context.Context, _ *mcp.CallToolRequest, args updateWishArgs
 	if err != nil {
 		logger.Log.Error("Failed to update wish. Error: " + err.Error())
 		return nil, nil, errors.New("failed to save the wish")
+	}
+
+	if wishImage != nil {
+		if err := controllers.StoreWishImage(updated.ID, wishImage); err != nil {
+			logger.Log.Error("Failed to store wish image. Error: " + err.Error())
+			return nil, nil, errors.New("the wish was updated but its picture could not be saved")
+		}
+	} else if args.ImageDelete {
+		if err := controllers.DeleteWishImage(updated.ID); err != nil {
+			logger.Log.Error("Failed to delete wish image. Error: " + err.Error())
+			return nil, nil, errors.New("the wish was updated but its picture could not be removed")
+		}
 	}
 
 	// Like the web app, drop the category the wish left if it is now empty.

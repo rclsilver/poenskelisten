@@ -256,8 +256,8 @@ Tools, each gated by a scope you approve on the consent screen:
 | `get_public_wishlist` | `mcp:wishlists.read` | Reads a public wishlist from its `public_hash`; like the public page, it never says whether a wish is claimed |
 | `list_groups` | `mcp:groups.read` | Lists the groups you belong to |
 | `list_group_members` | `mcp:groups.read` | Lists the members of a group you belong to, each as an id and a name, never an e-mail |
-| `add_wish` | `mcp:wishlists.write` | Adds a wish (name, and optionally a note, link, price and category) to a wishlist you own or collaborate on |
-| `update_wish` | `mcp:wishlists.write` | Changes a wish's name, note, link, price or category |
+| `add_wish` | `mcp:wishlists.write` | Adds a wish (name, and optionally a note, link, price, category and picture) to a wishlist you own or collaborate on |
+| `update_wish` | `mcp:wishlists.write` | Changes a wish's name, note, link, price, category or picture; `image_delete` removes the picture |
 | `delete_wish` | `mcp:wishlists.write` | Deletes a wish; whoever claimed it is told by e-mail when SMTP is set up |
 | `create_wishlist` | `mcp:wishlists.write` | Creates a wishlist, optionally shared with groups you belong to |
 | `update_wishlist` | `mcp:wishlists.write` | Changes a wishlist you own or collaborate on; only the given fields change |
@@ -269,6 +269,8 @@ Tools, each gated by a scope you approve on the consent screen:
 | `remove_collaborator` | `mcp:wishlists.write` | Removes a collaborator from a wishlist you own |
 | `claim_wish` | `mcp:wishes.claim` | Claims a wish for you, under the web app's rules: a claimable wishlist you are a group member of, not as its owner, a collaborator or the wish's author; a wish has a single claimer |
 | `unclaim_wish` | `mcp:wishes.claim` | Releases your own claim on a wish |
+
+A wish's picture is given as `image`, a base64 data URI (JPEG or PNG, up to 10 MB decoded); profile and wishlist images are not reachable through MCP.
 
 Sharing is the owner's alone, as on the web. The public link is turned off with `update_wishlist(public: false)`, and turning it back on issues a new one.
 
