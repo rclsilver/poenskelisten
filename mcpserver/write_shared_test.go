@@ -142,12 +142,14 @@ func TestWriteToolsAreAnnotated(t *testing.T) {
 			destructive[tool.Name] = *tool.Annotations.DestructiveHint
 		}
 	}
-	for _, name := range []string{"delete_wishlist", "detach_wishlist_from_group", "remove_collaborator"} {
+	// Sharing adds people who can see a list, but what they have seen can't
+	// be taken back: a host must ask before it as before a deletion.
+	for _, name := range []string{"delete_wishlist", "detach_wishlist_from_group", "remove_collaborator", "attach_wishlist_to_group", "add_collaborator"} {
 		if !destructive[name] {
 			t.Errorf("%s must carry destructiveHint=true", name)
 		}
 	}
-	for _, name := range []string{"create_wishlist", "attach_wishlist_to_group", "add_collaborator"} {
+	for _, name := range []string{"create_wishlist"} {
 		if v, ok := destructive[name]; !ok || v {
 			t.Errorf("%s must carry destructiveHint=false", name)
 		}
