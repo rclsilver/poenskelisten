@@ -297,7 +297,7 @@ func TestToolsRefuseNilID(t *testing.T) {
 	setupMCPConfig(t)
 	config.ConfigFile.MCPEnabled = true
 	router := gin.New()
-	router.Any("/mcp", Handler())
+	router.Any("/mcp", Handler(nil))
 	httpServer := httptest.NewServer(router)
 	t.Cleanup(httpServer.Close)
 	nilToken, err := pauth.GenerateOAuthAccessToken(uuid.Nil, "mcp-client", config.MCPResource(), scopes, false, true)

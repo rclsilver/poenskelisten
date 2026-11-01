@@ -4,6 +4,7 @@ import (
 	"aunefyren/poenskelisten/controllers"
 	"aunefyren/poenskelisten/database"
 	"aunefyren/poenskelisten/logger"
+	"aunefyren/poenskelisten/middlewares"
 	"aunefyren/poenskelisten/models"
 	"aunefyren/poenskelisten/utilities"
 	"context"
@@ -91,16 +92,33 @@ var errWishNotAccessible = errors.New("wish not found or not accessible")
 // replace it.
 var wishDeletedNotifier = controllers.NotifyWishDeleted
 
-func registerWriteTools(server *mcp.Server) {
+// wishWriter runs add_wish and update_wish. A tool call carrying an image
+// counts against the same per-account budget as the web routes that take one.
+type wishWriter struct {
+	uploads *middlewares.UploadBudget
+}
+
+// decodeImage counts an image against the caller's upload budget, then
+// checks it; a refused upload is never decoded.
+func (w wishWriter) decodeImage(ctx context.Context, userID uuid.UUID, tool string, dataURI string) (image.Image, error) {
+	if !w.uploads.Allow(userID, tool) {
+		return nil, errors.New(middlewares.TooManyUploads)
+	}
+	return controllers.DecodeImageUpload(ctx, userID, dataURI)
+}
+
+func registerWriteTools(server *mcp.Server, uploads *middlewares.UploadBudget) {
+	writer := wishWriter{uploads: uploads}
+
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "add_wish",
 		Description: "Add a wish to a wishlist you own or collaborate on. Provide the wishlist_id (from list_wishlists) and a name of at least five characters; note, url, price, category_name and a picture (image, as a base64 data URI) are optional. Returns the new wish.",
-	}, addWish)
+	}, writer.addWish)
 
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "update_wish",
 		Description: "Change a wish's name, note, link, price or category. Provide the wish_id (from list_wishes) and only the fields to change: an empty note, url or category_name removes it, clear_price removes the price, image sets or replaces the picture and image_delete removes it. Returns the updated wish.",
-	}, updateWish)
+	}, writer.updateWish)
 
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "delete_wish",
@@ -108,7 +126,7 @@ func registerWriteTools(server *mcp.Server) {
 	}, deleteWish)
 }
 
-func addWish(ctx context.Context, _ *mcp.CallToolRequest, args addWishArgs) (*mcp.CallToolResult, any, error) {
+func (w wishWriter) addWish(ctx context.Context, _ *mcp.CallToolRequest, args addWishArgs) (*mcp.CallToolResult, any, error) {
 	userID, err := requireScope(ctx, scopeWishlistsWrite)
 	if err != nil {
 		return nil, nil, err
@@ -143,7 +161,7 @@ func addWish(ctx context.Context, _ *mcp.CallToolRequest, args addWishArgs) (*mc
 	// behind.
 	var wishImage image.Image
 	if args.Image != "" {
-		wishImage, err = controllers.DecodeImageUpload(ctx, userID, args.Image)
+		wishImage, err = w.decodeImage(ctx, userID, "add_wish", args.Image)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -190,7 +208,7 @@ func addWish(ctx context.Context, _ *mcp.CallToolRequest, args addWishArgs) (*mc
 	return jsonResult(newWishWriteOut(created)), nil, nil
 }
 
-func updateWish(ctx context.Context, _ *mcp.CallToolRequest, args updateWishArgs) (*mcp.CallToolResult, any, error) {
+func (w wishWriter) updateWish(ctx context.Context, _ *mcp.CallToolRequest, args updateWishArgs) (*mcp.CallToolResult, any, error) {
 	userID, err := requireScope(ctx, scopeWishlistsWrite)
 	if err != nil {
 		return nil, nil, err
@@ -218,7 +236,7 @@ func updateWish(ctx context.Context, _ *mcp.CallToolRequest, args updateWishArgs
 
 	var wishImage image.Image
 	if args.Image != nil && *args.Image != "" {
-		wishImage, err = controllers.DecodeImageUpload(ctx, userID, *args.Image)
+		wishImage, err = w.decodeImage(ctx, userID, "update_wish", *args.Image)
 		if err != nil {
 			return nil, nil, err
 		}

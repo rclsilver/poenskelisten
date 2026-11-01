@@ -729,14 +729,14 @@ func TestWriteToolsSurfaceDatabaseFailures(t *testing.T) {
 	t.Run("add_wish ownership check", func(t *testing.T) {
 		_, wishlist, _, ctx := setup(t)
 		dropTable(t, &models.Wishlist{})
-		res, _, err := addWish(ctx, nil, addWishArgs{WishlistID: wishlist.ID.String(), Name: "Headphones 2"})
+		res, _, err := wishWriter{}.addWish(ctx, nil, addWishArgs{WishlistID: wishlist.ID.String(), Name: "Headphones 2"})
 		wantError(t, res, err, "failed to check access to the wishlist")
 	})
 
 	t.Run("add_wish collaborator check", func(t *testing.T) {
 		_, _, _, ctx := setup(t)
 		dropTable(t, &models.WishlistCollaborator{})
-		res, _, err := addWish(ctx, nil, addWishArgs{WishlistID: uuid.NewString(), Name: "Headphones 2"})
+		res, _, err := wishWriter{}.addWish(ctx, nil, addWishArgs{WishlistID: uuid.NewString(), Name: "Headphones 2"})
 		wantError(t, res, err, "failed to check access to the wishlist")
 	})
 
@@ -744,7 +744,7 @@ func TestWriteToolsSurfaceDatabaseFailures(t *testing.T) {
 		_, _, wish, ctx := setup(t)
 		dropTable(t, &models.Wish{})
 		note := "Black"
-		res, _, err := updateWish(ctx, nil, updateWishArgs{WishID: wish.ID.String(), Note: &note})
+		res, _, err := wishWriter{}.updateWish(ctx, nil, updateWishArgs{WishID: wish.ID.String(), Note: &note})
 		wantError(t, res, err, "failed to load the wish")
 	})
 
@@ -752,7 +752,7 @@ func TestWriteToolsSurfaceDatabaseFailures(t *testing.T) {
 		_, _, wish, ctx := setup(t)
 		dropTable(t, &models.Wishlist{})
 		note := "Black"
-		res, _, err := updateWish(ctx, nil, updateWishArgs{WishID: wish.ID.String(), Note: &note})
+		res, _, err := wishWriter{}.updateWish(ctx, nil, updateWishArgs{WishID: wish.ID.String(), Note: &note})
 		wantError(t, res, err, "failed to check access to the wishlist")
 	})
 
