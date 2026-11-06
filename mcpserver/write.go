@@ -37,7 +37,7 @@ type addWishArgs struct {
 	Price      *float64 `json:"price,omitempty" jsonschema:"an optional price, zero or more"`
 	// CategoryName is resolved like the web form's category field.
 	CategoryName string `json:"category_name,omitempty" jsonschema:"an optional category: an existing one on the wishlist is reused by name, otherwise it is created"`
-	Image        string `json:"image,omitempty" jsonschema:"an optional picture as a base64 data URI (data:image/jpeg;base64,... or data:image/png;base64,...), at most 10 MB decoded"`
+	Image        string `json:"image,omitempty" jsonschema:"an optional picture as a base64 data URI (JPEG, PNG, GIF or WebP, e.g. data:image/webp;base64,...), at most 10 MB decoded"`
 }
 
 type updateWishArgs struct {
@@ -48,7 +48,7 @@ type updateWishArgs struct {
 	Price        *float64 `json:"price,omitempty" jsonschema:"a new price, zero or more"`
 	ClearPrice   bool     `json:"clear_price,omitempty" jsonschema:"true removes the price; can't be combined with price"`
 	CategoryName *string  `json:"category_name,omitempty" jsonschema:"move the wish to this category, created if needed; an empty string takes it out of its category"`
-	Image        *string  `json:"image,omitempty" jsonschema:"set or replace the picture: a base64 data URI (data:image/jpeg;base64,... or data:image/png;base64,...), at most 10 MB decoded"`
+	Image        *string  `json:"image,omitempty" jsonschema:"set or replace the picture: a base64 data URI (JPEG, PNG, GIF or WebP, e.g. data:image/webp;base64,...), at most 10 MB decoded"`
 	ImageDelete  bool     `json:"image_delete,omitempty" jsonschema:"true removes the wish's picture; can't be combined with image"`
 }
 

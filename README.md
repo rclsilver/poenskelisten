@@ -147,7 +147,7 @@ Pønskelisten keeps its state in `files/` (config, log and, with SQLite, the dat
 
 ### Images and memory
 
-Uploaded images (JPG or PNG, up to 10 MB) are stored as lossy WebP, which keeps transparency, scaled down to at most 1000x1000, with a 250x250 thumbnail. Files keep their `.jpg` name, and images stored before the change stay JPEG. Their width and height are read from the file before it is decoded, and an image with more pixels than `max_image_pixels` (default 24 million, such as 6000x4000, which covers 12-megapixel phone photos) is refused.
+Uploaded images (JPEG, PNG, GIF or WebP, up to 10 MB, recognised by their content; only the first frame of an animated GIF is kept, and animated WebP is refused) are stored as lossy WebP, which keeps transparency, scaled down to at most 1000x1000, with a 250x250 thumbnail. Files keep their `.jpg` name, and images stored before the change stay JPEG. Their width and height are read from the file before it is decoded, and an image with more pixels than `max_image_pixels` (default 24 million, such as 6000x4000, which covers 12-megapixel phone photos) is refused.
 
 Decoding an image takes memory in proportion to its pixel count, not its file size, and how much per pixel depends on its format. Before decoding, the memory an image needs is estimated from its header, and one image may take at most what a 16-bit PNG at the pixel limit takes: about 380 MB at the default. For standard JPEGs, most progressive JPEGs and 8-bit PNGs the pixel limit is then the only limit. A few rarer kinds need more memory per pixel and are refused at fewer pixels, with a message suggesting a smaller image or a standard JPEG. At the default that is about 16 MP for a progressive JPEG without chroma subsampling, 15 MP for an interlaced 16-bit PNG and 11 MP for a progressive CMYK JPEG. An image stored by an earlier version that is over these limits is served as it is, without being resized.
 
@@ -273,7 +273,7 @@ Tools, each gated by a scope you approve on the consent screen:
 | `claim_wish` | `mcp:wishes.claim` | Claims a wish for you, under the web app's rules: a claimable wishlist you are a group member of, not as its owner, a collaborator or the wish's author; a wish has a single claimer |
 | `unclaim_wish` | `mcp:wishes.claim` | Releases your own claim on a wish |
 
-A wish's picture is given as `image`, a base64 data URI (JPEG or PNG, up to 10 MB decoded); profile and wishlist images are not reachable through MCP. Each call carrying an image counts against `rate_limit_upload`, the account's budget shared with the web app, and is refused once it is spent, before the image is read. Only a request with a valid token may send `/mcp` a body large enough for an image (15 MB); any other is held to 1 MB.
+A wish's picture is given as `image`, a base64 data URI (JPEG, PNG, GIF or WebP, up to 10 MB decoded); profile and wishlist images are not reachable through MCP. Each call carrying an image counts against `rate_limit_upload`, the account's budget shared with the web app, and is refused once it is spent, before the image is read. Only a request with a valid token may send `/mcp` a body large enough for an image (15 MB); any other is held to 1 MB.
 
 Sharing is the owner's alone, as on the web. The public link is turned off with `update_wishlist(public: false)`, and turning it back on issues a new one.
 
