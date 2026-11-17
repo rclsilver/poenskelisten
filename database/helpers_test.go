@@ -28,6 +28,7 @@ func allModels() []interface{} {
 		&models.Wish{},
 		&models.WishlistWish{},
 		&models.WishClaim{},
+		&models.WishReservation{},
 		&models.News{},
 		&models.MFARecoveryCode{},
 		&models.Session{},
@@ -65,6 +66,9 @@ func setupTestDB(t *testing.T) {
 	Instance = instance
 	if err := EnsureOneClaimPerWish(); err != nil {
 		t.Fatalf("failed to add the claim index: %v", err)
+	}
+	if err := EnsureOneReservationPerWish(); err != nil {
+		t.Fatalf("failed to add the reservation index: %v", err)
 	}
 }
 
