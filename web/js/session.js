@@ -56,6 +56,8 @@ var sessionRefreshActive = false;
 // Seconds, from the last token response's expires_in; the server's lifetime is
 // configurable (access_token_minutes), so this is only the initial guess.
 var accessTokenLifetime = 15 * 60;
+// HTTP status of the last token request, 0 when it never got an answer.
+var lastTokenStatus = 0;
 
 // base64url without padding (for PKCE + state).
 function base64UrlEncode(bytes) {
@@ -183,6 +185,7 @@ function postTokenRequest(body) {
         credentials: "same-origin",
         cache: "no-store"
     }).then(function(response) {
+        lastTokenStatus = response.status;
         if(!response.ok) {
             return null;
         }
@@ -195,6 +198,7 @@ function postTokenRequest(body) {
             return null;
         });
     }, function() {
+        lastTokenStatus = 0;
         return null;
     });
 }
@@ -270,7 +274,7 @@ function startSessionRefreshTimer() {
 
 // Refresh at two thirds of the access token's lifetime, leaving room for a slow
 // request before it expires. A successful refresh schedules the next one; a
-// failed one (e.g. a network blip) is retried after the same delay.
+// failed one goes to onScheduledRefreshFailed.
 function scheduleSessionRefresh() {
     if(sessionRefreshTimer !== null) {
         clearTimeout(sessionRefreshTimer);
@@ -280,10 +284,27 @@ function scheduleSessionRefresh() {
         sessionRefreshTimer = null;
         refreshAccessToken().then(function(refreshed) {
             if(!refreshed) {
-                scheduleSessionRefresh();
+                onScheduledRefreshFailed(lastTokenStatus);
             }
         });
     }, delaySeconds * 1000);
+}
+
+// A refresh the token endpoint refused (400 invalid_grant, 401) won't succeed
+// on a retry: the session was revoked, by a password change or reset or by
+// "sign out everywhere". Retrying would only leave the tab running on its
+// current access token until that expires and every request fails. Start the
+// authorization flow instead: a browser still signed in (the one the password
+// was changed in) comes straight back to this page with new tokens, and one
+// that was signed out ends up at the login page. Anything else (no answer,
+// rate limiting, a server error) is retried later.
+function onScheduledRefreshFailed(status) {
+    if(status === 400 || status === 401) {
+        sessionRefreshActive = false;
+        startAuthorizeFlow();
+        return;
+    }
+    scheduleSessionRefresh();
 }
 
 // An API call answered 401: the token expired between two refreshes. Try once
