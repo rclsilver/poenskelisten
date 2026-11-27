@@ -789,3 +789,105 @@ func TestBuildServerRegistersWriteTools(t *testing.T) {
 		}
 	}
 }
+
+func decodeWishWriteOut(t *testing.T, result *sdkmcp.CallToolResult) wishWriteOut {
+	t.Helper()
+	if result.IsError {
+		t.Fatalf("tool call reported an error: %s", firstText(t, result))
+	}
+	var got wishWriteOut
+	if err := json.Unmarshal([]byte(firstText(t, result)), &got); err != nil {
+		t.Fatalf("failed to parse tool result: %v (raw: %s)", err, firstText(t, result))
+	}
+	return got
+}
+
+func countMCPTestCategories(t *testing.T) int64 {
+	t.Helper()
+	var count int64
+	if r := database.Instance.Model(&models.WishCategory{}).Where("wish_categories.enabled = ?", true).Count(&count); r.Error != nil {
+		t.Fatalf("failed to count categories: %v", r.Error)
+	}
+	return count
+}
+
+func TestWishToolsSetTheCategory(t *testing.T) {
+	setupMCPDB(t)
+	owner := createMCPTestUser(t, "Ada")
+	collaborator := createMCPTestUser(t, "Bob")
+	wishlist := createMCPTestWishlist(t, owner.ID)
+	addMCPTestCollaborator(t, wishlist.ID, collaborator.ID)
+	// Each test server signs with keys of its own, so one session at a time.
+	ownerSession := startMCPTestServer(t, owner.ID, writeScope)
+
+	first := decodeWishWriteOut(t, callMCPTool(t, ownerSession, "add_wish", map[string]any{
+		"wishlist_id":   wishlist.ID.String(),
+		"name":          "Headphones",
+		"category_name": "Music",
+	}))
+	if first.Category != "Music" || first.WishlistID != wishlist.ID.String() {
+		t.Fatalf("returned wish = %+v, want it in Music on the wishlist", first)
+	}
+	if stored := loadMCPTestWish(t, uuid.MustParse(first.ID)); stored.CategoryID == nil {
+		t.Fatal("stored wish has no category")
+	}
+
+	// A collaborator naming the same category reuses it.
+	collaboratorSession := startMCPTestServer(t, collaborator.ID, writeScope)
+	second := decodeWishWriteOut(t, callMCPTool(t, collaboratorSession, "add_wish", map[string]any{
+		"wishlist_id":   wishlist.ID.String(),
+		"name":          "Keyboard",
+		"category_name": "Music",
+	}))
+	if second.Category != "Music" || countMCPTestCategories(t) != 1 {
+		t.Errorf("second wish = %+v with %d categories, want the existing category reused", second, countMCPTestCategories(t))
+	}
+
+	// Taking both wishes out of the category leaves it empty, and it is
+	// dropped as the web app does.
+	ownerSession = startMCPTestServer(t, owner.ID, writeScope)
+	for _, id := range []string{first.ID, second.ID} {
+		got := decodeWishWriteOut(t, callMCPTool(t, ownerSession, "update_wish", map[string]any{"wish_id": id, "category_name": ""}))
+		if got.Category != "" {
+			t.Errorf("category = %q, want none", got.Category)
+		}
+	}
+	if count := countMCPTestCategories(t); count != 0 {
+		t.Errorf("enabled categories = %d, want the emptied one disabled", count)
+	}
+
+	// Leaving category_name out keeps the category.
+	moved := decodeWishWriteOut(t, callMCPTool(t, ownerSession, "update_wish", map[string]any{"wish_id": first.ID, "category_name": "Books"}))
+	kept := decodeWishWriteOut(t, callMCPTool(t, ownerSession, "update_wish", map[string]any{"wish_id": first.ID, "note": "Black"}))
+	if moved.Category != "Books" || kept.Category != "Books" {
+		t.Errorf("categories = %q then %q, want Books kept", moved.Category, kept.Category)
+	}
+}
+
+func TestWishToolsRefuseAnInvalidCategory(t *testing.T) {
+	setupMCPDB(t)
+	owner := createMCPTestUser(t, "Ada")
+	wishlist := createMCPTestWishlist(t, owner.ID)
+	wish := createMCPTestWish(t, owner.ID, wishlist.ID, "Headphones")
+	session := startMCPTestServer(t, owner.ID, writeScope)
+
+	for name, args := range map[string]map[string]any{
+		"add, too short":    {"wishlist_id": wishlist.ID.String(), "name": "Keyboard", "category_name": "a"},
+		"add, markup":       {"wishlist_id": wishlist.ID.String(), "name": "Keyboard", "category_name": "<b>Music</b>"},
+		"update, too short": {"wish_id": wish.ID.String(), "category_name": "a"},
+	} {
+		tool := "add_wish"
+		if _, ok := args["wish_id"]; ok {
+			tool = "update_wish"
+		}
+		if result := callMCPTool(t, session, tool, args); !result.IsError {
+			t.Errorf("%s: accepted, want refused", name)
+		}
+	}
+	if count := countMCPTestWishes(t, wishlist.ID); count != 1 {
+		t.Errorf("wishes = %d, want no wish added", count)
+	}
+	if count := countMCPTestCategories(t); count != 0 {
+		t.Errorf("categories = %d, want none created", count)
+	}
+}

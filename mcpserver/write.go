@@ -33,19 +33,41 @@ type addWishArgs struct {
 	Note       string   `json:"note,omitempty" jsonschema:"an optional note, such as a size or a colour"`
 	URL        string   `json:"url,omitempty" jsonschema:"an optional http or https link to the item"`
 	Price      *float64 `json:"price,omitempty" jsonschema:"an optional price, zero or more"`
+	// CategoryName is resolved like the web form's category field.
+	CategoryName string `json:"category_name,omitempty" jsonschema:"an optional category: an existing one on the wishlist is reused by name, otherwise it is created"`
 }
 
 type updateWishArgs struct {
-	WishID     string   `json:"wish_id" jsonschema:"the ID of the wish to change (from list_wishes)"`
-	Name       *string  `json:"name,omitempty" jsonschema:"a new name; leave it out to keep the current one"`
-	Note       *string  `json:"note,omitempty" jsonschema:"a new note; an empty string removes the note"`
-	URL        *string  `json:"url,omitempty" jsonschema:"a new http or https link; an empty string removes the link"`
-	Price      *float64 `json:"price,omitempty" jsonschema:"a new price, zero or more"`
-	ClearPrice bool     `json:"clear_price,omitempty" jsonschema:"true removes the price; can't be combined with price"`
+	WishID       string   `json:"wish_id" jsonschema:"the ID of the wish to change (from list_wishes)"`
+	Name         *string  `json:"name,omitempty" jsonschema:"a new name; leave it out to keep the current one"`
+	Note         *string  `json:"note,omitempty" jsonschema:"a new note; an empty string removes the note"`
+	URL          *string  `json:"url,omitempty" jsonschema:"a new http or https link; an empty string removes the link"`
+	Price        *float64 `json:"price,omitempty" jsonschema:"a new price, zero or more"`
+	ClearPrice   bool     `json:"clear_price,omitempty" jsonschema:"true removes the price; can't be combined with price"`
+	CategoryName *string  `json:"category_name,omitempty" jsonschema:"move the wish to this category, created if needed; an empty string takes it out of its category"`
 }
 
 type deleteWishArgs struct {
 	WishID string `json:"wish_id" jsonschema:"the ID of the wish to delete (from list_wishes)"`
+}
+
+// wishWriteOut is what add_wish and update_wish return: the wish, its
+// wishlist and its category. Claims are left out, since only owners and
+// collaborators get here and they must not learn about them.
+type wishWriteOut struct {
+	wishOut
+	WishlistID string `json:"wishlist_id"`
+	Category   string `json:"category,omitempty"`
+}
+
+func newWishWriteOut(w models.Wish) wishWriteOut {
+	out := wishWriteOut{wishOut: newWishOut(w), WishlistID: w.WishlistID.String()}
+	if w.CategoryID != nil {
+		if category, err := database.GetWishCategoryByID(*w.CategoryID); err == nil && category != nil {
+			out.Category = category.Name
+		}
+	}
+	return out
 }
 
 type deletedWishOut struct {
@@ -68,12 +90,12 @@ var wishDeletedNotifier = controllers.NotifyWishDeleted
 func registerWriteTools(server *mcp.Server) {
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "add_wish",
-		Description: "Add a wish to a wishlist you own or collaborate on. Provide the wishlist_id (from list_wishlists) and a name of at least five characters; note, url and price are optional. Returns the new wish.",
+		Description: "Add a wish to a wishlist you own or collaborate on. Provide the wishlist_id (from list_wishlists) and a name of at least five characters; note, url, price and category_name are optional. Returns the new wish.",
 	}, addWish)
 
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "update_wish",
-		Description: "Change a wish's name, note, link or price. Provide the wish_id (from list_wishes) and only the fields to change: an empty note or url removes it, and clear_price removes the price. Returns the updated wish.",
+		Description: "Change a wish's name, note, link, price or category. Provide the wish_id (from list_wishes) and only the fields to change: an empty note, url or category_name removes it, and clear_price removes the price. Returns the updated wish.",
 	}, updateWish)
 
 	mcp.AddTool(server, &mcp.Tool{
@@ -121,6 +143,14 @@ func addWish(ctx context.Context, _ *mcp.CallToolRequest, args addWishArgs) (*mc
 		return nil, nil, errors.New("there is already a wish with that name on this wishlist")
 	}
 
+	categoryID, categoryError, err := controllers.ResolveWishCategoryForWish(wishlistID, userID, nil, args.CategoryName)
+	if err != nil {
+		logger.Log.Error("Failed to resolve wish category. Error: " + err.Error())
+		return nil, nil, errors.New("failed to resolve the category")
+	} else if categoryError != "" {
+		return nil, nil, errors.New("invalid category_name: " + categoryError)
+	}
+
 	wish := models.Wish{
 		OwnerID:    userID,
 		WishlistID: wishlistID,
@@ -128,6 +158,7 @@ func addWish(ctx context.Context, _ *mcp.CallToolRequest, args addWishArgs) (*mc
 		Note:       note,
 		URL:        wishURL,
 		Price:      args.Price,
+		CategoryID: categoryID,
 	}
 	wish.ID = uuid.New()
 
@@ -136,7 +167,7 @@ func addWish(ctx context.Context, _ *mcp.CallToolRequest, args addWishArgs) (*mc
 		logger.Log.Error("Failed to create wish. Error: " + err.Error())
 		return nil, nil, errors.New("failed to save the wish")
 	}
-	return jsonResult(newWishOut(created)), nil, nil
+	return jsonResult(newWishWriteOut(created)), nil, nil
 }
 
 func updateWish(ctx context.Context, _ *mcp.CallToolRequest, args updateWishArgs) (*mcp.CallToolResult, any, error) {
@@ -201,12 +232,29 @@ func updateWish(ctx context.Context, _ *mcp.CallToolRequest, args updateWishArgs
 		wish.Price = args.Price
 	}
 
+	previousCategoryID := wish.CategoryID
+	if args.CategoryName != nil {
+		categoryID, categoryError, err := controllers.ResolveWishCategoryForWish(wish.WishlistID, userID, nil, *args.CategoryName)
+		if err != nil {
+			logger.Log.Error("Failed to resolve wish category. Error: " + err.Error())
+			return nil, nil, errors.New("failed to resolve the category")
+		} else if categoryError != "" {
+			return nil, nil, errors.New("invalid category_name: " + categoryError)
+		}
+		wish.CategoryID = categoryID
+	}
+
 	updated, err := database.UpdateWishInDB(*wish)
 	if err != nil {
 		logger.Log.Error("Failed to update wish. Error: " + err.Error())
 		return nil, nil, errors.New("failed to save the wish")
 	}
-	return jsonResult(newWishOut(updated)), nil, nil
+
+	// Like the web app, drop the category the wish left if it is now empty.
+	if previousCategoryID != nil && (updated.CategoryID == nil || *previousCategoryID != *updated.CategoryID) {
+		controllers.CleanupWishCategoryIfEmpty(*previousCategoryID)
+	}
+	return jsonResult(newWishWriteOut(updated)), nil, nil
 }
 
 func deleteWish(ctx context.Context, _ *mcp.CallToolRequest, args deleteWishArgs) (*mcp.CallToolResult, any, error) {
